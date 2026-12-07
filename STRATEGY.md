@@ -49,23 +49,36 @@ it a balance.
   gap, 4% trailing stop, 6% take profit, 8-bar cooldown, 50% buys)
   were chosen a priori, not tuned to the data.
 
-## Honest numbers (practice window, Dec 1–4, 2026, real kit data)
+## Honest numbers (measured, not promised)
 
-Measured with the local replay in `test_bot.py` (the kit's own
-`grade-local` was also run — see the repo's submission notes):
+Local replay (`test_bot.py`, exact-integer mirror of the documented
+rules) and the kit's own `grade-local` agree exactly on the practice
+window:
 
-- Practice window: final 1.022041 BTC (+2.20%), score **0.998019**,
-  worst drawdown 2.35%, 9 trades, 0 rejections, 0 malformed.
-- That score sits **just below the 1.0 BTC a never-trading hold
-  scores** — on a rising window the conservative bot sat out most of
-  the rally and its 2.35% drawdown cost more score than its +2.2%
-  final gained. It still ranks above a hold entry, because an entry
-  needs at least one filled trade to take a prize, and a hold entry
-  takes none.
-- Synthetic windows: mixed +9.48% (score 1.044, 31 trades), choppy
-  +4.24% (score 0.981, 28 trades), downtrend −2.38% (score 0.953,
-  only 3 trades — capital preservation works: buy-and-hold loses
-  53–59% in the same window).
+- **Practice (real kit data, Dec 1–4, 2026):** final 1.047763 BTC
+  (+4.78%), score **1.020423**, worst drawdown 2.61%, 16 trades
+  (9 buys / 7 sells), 0 rejections, 0 malformed. The official
+  `grade-local` (process driver, Python 3.13.18) reproduced it
+  exactly: score_pbtc 1020423389072, result_sha256
+  b797bd224b48e563dd7b613c54639dca571ba04565c215f56c1c6c350521b268,
+  L1 reproduced true.
+- **Mixed (synthetic):** final 1.153033 (+15.30%), score 1.089795,
+  drawdown 5.48%, 37 trades.
+- **Choppy (synthetic):** final 0.985152 (−1.49%), score 0.888492,
+  drawdown 9.81%, 44 trades. This is the weak point: in a trendless
+  market the bot churns (44 round trips) and the drawdown eats the
+  score. A no-cross-down-exit variant was tried and rejected: it
+  scored higher on mixed (1.152) but lower on practice (1.007),
+  choppy (0.876) and downtrend (0.940).
+- **Downtrend (synthetic):** final 0.978070 (−2.19%), score 0.956223,
+  drawdown 2.23%, only 3 trades. Capital preservation works:
+  buy-and-hold loses 53–59% in the same window, while the bot stays
+  almost flat by staying mostly in BTC.
+
+The practice score sits **above** the 1.0 BTC a never-trading hold
+scores, because the bot traded 16 times and kept most of the rally.
+It still ranks only by its score: the final window (Dec 11–14) does
+not exist yet and may be choppy, falling, or rising.
 
 ## Risks
 
