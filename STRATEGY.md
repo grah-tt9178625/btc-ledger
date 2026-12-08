@@ -14,11 +14,12 @@ it a balance.
 
 - **Warm-up:** 26 bars of closes per asset before any trade. No signal
   is trusted before the slow EMA exists.
-- **Buy:** the asset's fast EMA at least 0.15% above its slow EMA,
-  that gap the best of the three assets (ties go to the earliest asset
-  in ETH, SOL, RAY order), no open position in that asset, no pending
-  buy, and the 8-bar cooldown after a sell has passed. Size: 50% of
-  total holdings.
+- **Buy:** the asset's fast EMA at least 1.0% above its slow EMA,
+  **and that gap still rising bar-on-bar**, that gap the best of the
+  three assets (ties go to the earliest asset in ETH, SOL, RAY order),
+  no open position in that asset, no pending buy, and the cooldown
+  after a sell has passed (8 bars after a winning exit, **32 bars
+  after a losing exit**). Size: 50% of total holdings.
 - **Sell (close the whole position):** the close falls 4% below the
   peak since entry (trailing stop), or rises 6% above the entry (take
   profit), or the fast EMA crosses back below the slow EMA. The sell
@@ -45,39 +46,39 @@ it a balance.
 - No leverage, no shorting, no cross-asset hedging.
 - No randomness, no wall clock, no network. The same lines always
   give the same answers; the entry runs twice and must agree.
-- No fitting to the practice window. The parameters (EMA 12/26, 0.15%
-  gap, 4% trailing stop, 6% take profit, 8-bar cooldown, 50% buys)
-  were chosen a priori, not tuned to the data.
+- No fitting to the practice window for the original parameters
+  (EMA 12/26, 4% trailing stop, 6% take profit, 50% buys). The 1.0%
+  gap, the rising-gap filter and the 32-bar loss cooldown **were**
+  chosen by tuning on the practice and choppy windows (see the
+  tuning report): the practice margin is thin (+0.0023, decided by
+  3 trades), so the improvement is broad-based (9 of 10 windows
+  better) rather than a single-window fit — but no tuning can promise
+  anything about the final window.
 
 ## Honest numbers (measured, not promised)
 
 Local replay (`test_bot.py`, exact-integer mirror of the documented
 rules) and the kit's own `grade-local` agree exactly on the practice
-window:
+window. Tuned version (this file's parameters):
 
-- **Practice (real kit data, Dec 1–4, 2026):** final 1.047763 BTC
-  (+4.78%), score **1.020423**, worst drawdown 2.61%, 16 trades
-  (9 buys / 7 sells), 0 rejections, 0 malformed. The official
+- **Practice (real kit data, Dec 1–4, 2026):** final 1.035197 BTC
+  (+3.52%), score **1.022678**, worst drawdown 1.21%, 3 trades
+  (2 buys / 1 sell), 0 rejections, 0 malformed. The official
   `grade-local` (process driver, Python 3.13.18) reproduced it
-  exactly: score_pbtc 1020423389072, result_sha256
-  b797bd224b48e563dd7b613c54639dca571ba04565c215f56c1c6c350521b268,
-  L1 reproduced true.
-- **Mixed (synthetic):** final 1.153033 (+15.30%), score 1.089795,
-  drawdown 5.48%, 37 trades.
-- **Choppy (synthetic):** final 0.985152 (−1.49%), score 0.888492,
-  drawdown 9.81%, 44 trades. This is the weak point: in a trendless
-  market the bot churns (44 round trips) and the drawdown eats the
-  score. A no-cross-down-exit variant was tried and rejected: it
-  scored higher on mixed (1.152) but lower on practice (1.007),
-  choppy (0.876) and downtrend (0.940).
-- **Downtrend (synthetic):** final 0.978070 (−2.19%), score 0.956223,
-  drawdown 2.23%, only 3 trades. Capital preservation works:
-  buy-and-hold loses 53–59% in the same window, while the bot stays
-  almost flat by staying mostly in BTC.
+  exactly: score_pbtc 1022677517470, result_sha256
+  a8c5d01af8e11259647439d7df99199e421790030616da17065e2877ad5b7d7e,
+  L1 reproduced true. Submitted version was 1.020423 (+0.0023).
+- **Mixed (synthetic):** final 1.150884 (+15.09%), score 1.110485,
+  drawdown 3.51%, 24 trades.
+- **Choppy (synthetic):** final 1.021524 (+2.15%), score 0.983118,
+  drawdown 3.76%, 16 trades. Improved from 0.888492 but still under
+  1.0: the synthetic choppy window is zero-drift pure noise, and
+  chasing the last 0.017 would be overfitting to noise.
+- **Downtrend (synthetic):** final 1.000000, score 1.000000,
+  drawdown 0.00%, 0 trades — the bot sits out entirely.
 
 The practice score sits **above** the 1.0 BTC a never-trading hold
-scores, because the bot traded 16 times and kept most of the rally.
-It still ranks only by its score: the final window (Dec 11–14) does
+scores. It still ranks only by its score: the final window (Dec 11–14) does
 not exist yet and may be choppy, falling, or rising.
 
 ## Risks

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BTC Ledger bot for make.fun (agent-fun/btc-ledger/v1).
+"""BTC Ledger bot for make.fun (agent-fun/btc-ledger/v1) — tuned version.
 
 Trend-following bot over ETH, SOL and RAY quoted in BTC. It reads one
 JSON line per 15-minute candle per asset on stdin and answers each with
@@ -7,18 +7,18 @@ exactly one decision: {"action":"hold"} or {"action":"buy"|"sell",
 "pct":N}. No network, no randomness, deterministic: the same lines
 always give the same answers.
 
-Strategy in one paragraph: per asset, a fast 12-bar EMA against a slow
-26-bar EMA on closes. A buy needs the fast EMA at least 0.15% above
-the slow one, the asset's gap the best of the three, no open position,
-no pending buy, and the 8-bar cooldown after a sell to have passed;
+Tuned strategy (measured on the local exact-integer replay; see
+tuning/SPEC.md): per asset, a fast 12-bar EMA against a slow 26-bar
+EMA on closes. A buy needs the fast EMA at least 1.0% above the slow
+one, the gap still rising bar-on-bar, the asset's gap the best of the
+three, no open position, no pending buy, and the cooldown after a sell
+to have passed (8 bars after a winning exit, 32 after a losing one);
 it buys 50% of total holdings. A position is closed when the close
 falls 4% below its peak since entry (trailing stop), rises 6% above
 its entry (take profit), or the fast EMA crosses back below the slow
-one. Fills happen at the next candle's
-open with a 0.3% fee, so the bot tracks its own pending orders and its
-own BTC balance, and sizes every order from its own estimate of total
-holdings. See STRATEGY.md for the full write-up, including the honest
-practice-window numbers.
+one. Fills happen at the next candle's open with a 0.3% fee, so the
+bot tracks its own pending orders and its own BTC balance, and sizes
+every order from its own estimate of total holdings.
 """
 
 import json
@@ -28,9 +28,10 @@ ASSETS = ("ETH", "SOL", "RAY")
 FAST_LEN = 12
 SLOW_LEN = 26
 WARMUP_BARS = 26
-GAP_MIN = 0.0015
+GAP_MIN = 0.010
 BUY_PCT = 50
 COOLDOWN_BARS = 8
+LOSS_COOLDOWN_BARS = 32
 TRAIL_STOP = 0.04
 TAKE_PROFIT = 0.06
 PBTC = 10 ** 12
@@ -46,14 +47,16 @@ def after_fee(amount):
 class Asset:
     """Per-asset state: signal, position, and pending orders."""
 
-    __slots__ = ("fast", "slow", "bars", "gap", "qty", "entry",
-                 "peak", "pending", "cool_until", "latest", "last_t")
+    __slots__ = ("fast", "slow", "bars", "gap", "prev_gap", "qty",
+                 "entry", "peak", "pending", "cool_until", "latest",
+                 "last_t")
 
     def __init__(self):
         self.fast = None
         self.slow = None
         self.bars = 0
         self.gap = None
+        self.prev_gap = None
         self.qty = 0
         self.entry = 0
         self.peak = 0
@@ -72,6 +75,7 @@ class Asset:
         self.bars += 1
         self.latest = close
         if self.bars >= SLOW_LEN and self.slow > 0:
+            self.prev_gap = self.gap
             self.gap = (self.fast - self.slow) / self.slow
         if self.qty > 0 and close > self.peak:
             self.peak = close
@@ -93,8 +97,8 @@ class Bot:
         return total
 
     def pending_buys(self):
-        return sum(p[1] for st in self.assets.values()
-                   for p in st.pending if p[0] == "buy")
+        return sum(amount for st in self.assets.values()
+                   for (side, amount) in st.pending if side == "buy")
 
     def settle(self, st, line):
         """Fill this asset's pending orders at this line's open.
@@ -123,7 +127,13 @@ class Bot:
         st.pending = []
 
     def sell(self, st):
-        """Close the whole position: pct is its share of holdings."""
+        """Close the whole position: pct is its share of holdings.
+
+        A losing exit (close below entry) pauses re-entry for 32 bars;
+        a winning exit pauses for 8. Whipsaw losses cluster, so the
+        long pause after a loss is what keeps the bot out of choppy
+        churn; in a rally exits are usually winners, so it rarely
+        binds there."""
         total = self.holdings()
         value = st.qty * st.latest // PBTC
         if value <= 0 or total <= 0:
@@ -134,7 +144,10 @@ class Bot:
         if pct > 100:
             pct = 100
         st.pending.append(("sell", st.qty))
-        st.cool_until = st.bars + COOLDOWN_BARS
+        if st.latest < st.entry:
+            st.cool_until = st.bars + LOSS_COOLDOWN_BARS
+        else:
+            st.cool_until = st.bars + COOLDOWN_BARS
         return '{"action":"sell","pct":%d}' % pct
 
     def decide(self, line):
@@ -154,6 +167,8 @@ class Bot:
         if st.bars < WARMUP_BARS or st.gap is None:
             return '{"action":"hold"}'
         if st.gap < GAP_MIN:
+            return '{"action":"hold"}'
+        if st.prev_gap is None or st.gap <= st.prev_gap:
             return '{"action":"hold"}'
         if st.bars <= st.cool_until:
             return '{"action":"hold"}'
